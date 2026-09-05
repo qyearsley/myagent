@@ -27,8 +27,24 @@ line-length = 100
 target-version = "py313"
 # The boot.dev exercise drivers and their sample project are kept exactly as
 # they were written, so neither the linter nor the formatter touches them.
+#
+# The drivers are named one by one rather than matched by pattern. `test_*.py`
+# is matched against every path segment, so it swallowed the whole real suite in
+# `tests/` as well -- the opposite of the intent, and it meant four test files
+# were neither linted nor format-checked, hiding thirteen findings. There are
+# exactly four drivers and they are not going to multiply, so a list is both
+# safer and clearer than a glob.
 extend-exclude = [
-    "test_*.py",
+    # `./` is what anchors these to the repo root, and it matters: three of the
+    # four share a filename with a real test in `tests/`. A bare `test_*.py` is
+    # matched against every path segment, so it swallowed the whole suite --
+    # which is how four test files came to be neither linted nor
+    # format-checked, hiding thirteen findings. A leading `/` does not anchor;
+    # `./` does.
+    "./test_get_file_content.py",
+    "./test_get_files_info.py",
+    "./test_run_python_file.py",
+    "./test_write_file.py",
     "calculator",
 ]
 

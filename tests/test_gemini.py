@@ -4,8 +4,9 @@ Small, and the one that matters is the missing-key case: without it, a fresh
 checkout with no `.env` finds out at the first API call rather than at startup.
 """
 
-import gemini
 import pytest
+
+import gemini
 
 
 class TestCreateClient:

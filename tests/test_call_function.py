@@ -9,19 +9,24 @@ The whole file monkeypatches `input`, because `confirm` reads it and pytest
 gives a test no stdin.
 """
 
+import dataclasses
+
+import pytest
+
 import call_function
 from call_function import (
     TOOLS,
     TOOLS_BY_NAME,
     Tool,
     _tool_response,
-    call_function as dispatch,
     describe_call,
     list_functions,
     summarize_result,
 )
+from call_function import (
+    call_function as dispatch,
+)
 import config
-import pytest
 
 
 class FakeCall:
@@ -106,7 +111,8 @@ class TestTheToolTable:
 
     def test_the_table_cannot_be_edited_by_accident(self):
         assert isinstance(TOOLS, tuple)
-        with pytest.raises(Exception):
+        # `frozen=True` on the dataclass, so this is the exception it raises.
+        with pytest.raises(dataclasses.FrozenInstanceError):
             TOOLS[0].name = "something else"
 
 

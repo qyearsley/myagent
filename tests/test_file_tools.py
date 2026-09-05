@@ -1,9 +1,10 @@
 """Tests for reading, writing, and listing files inside the sandbox."""
 
+import pytest
+
 from functions.get_file_content import get_file_content
 from functions.get_files_info import get_files_info
 from functions.write_file import write_file
-import pytest
 
 
 class TestGetFileContent:

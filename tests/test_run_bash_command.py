@@ -7,9 +7,10 @@ the README, and it is exactly the sort of thing worth pinning -- both that it
 works, and that it is in the set of tools that require confirmation.
 """
 
+import pytest
+
 from call_function import TOOLS_BY_NAME
 from functions.run_bash_command import run_bash_command, schema_run_bash_command
-import pytest
 
 
 class TestItRuns:

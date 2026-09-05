@@ -5,6 +5,8 @@ stops the model from reading or writing outside its working directory. These
 tests exercise that boundary directly and then through each tool.
 """
 
+import pytest
+
 from functions.edit_file import edit_file
 from functions.get_file_content import get_file_content
 from functions.get_files_info import get_files_info
@@ -12,7 +14,6 @@ from functions.helpers import validate_path
 from functions.run_python_file import run_python_file
 from functions.search_files import search_files
 from functions.write_file import write_file
-import pytest
 
 REFUSAL = "outside the permitted working directory"
 
