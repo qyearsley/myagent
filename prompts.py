@@ -11,7 +11,7 @@ You cannot access files outside this directory.
 Available tools:
 - get_files_info: List files and directories
 - get_file_content: Read a file's contents
-- search_files: Search for a text pattern across files (like grep)
+- search_files: Find files containing a literal substring (not a regex)
 - edit_file: Replace a specific string in a file (for targeted edits)
 - write_file: Create or overwrite an entire file
 - run_python_file: Execute a Python script

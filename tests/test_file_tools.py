@@ -71,3 +71,52 @@ class TestGetFilesInfo:
         # Leaking the host layout is both noise and information the model
         # does not need.
         assert str(sandbox) not in get_files_info(str(sandbox), directory)
+
+
+class TestListingHeading:
+    """The heading is the only label the model gets on a listing.
+
+    It used to read "Result for current directory:" whatever was asked for, so
+    a listing of `pkg` arrived in the model's context claiming to be something
+    else. Nothing caught it: the one test on this tool asserted only that a
+    filename appeared somewhere in the output.
+    """
+
+    def test_the_working_directory_says_so(self, sandbox):
+        assert get_files_info(sandbox, ".").startswith("Result for the working directory:")
+
+    def test_an_empty_directory_argument_is_the_working_directory(self, sandbox):
+        assert get_files_info(sandbox, "").startswith("Result for the working directory:")
+
+    def test_a_subdirectory_is_named(self, sandbox):
+        assert get_files_info(sandbox, "pkg").startswith('Result for "pkg":')
+
+    def test_the_heading_follows_the_argument(self, sandbox):
+        assert "pkg" not in get_files_info(sandbox, ".").split("\n")[0]
+
+
+class TestListingOrder:
+    """`os.listdir` order is arbitrary, and the model reads this output. Two
+    identical calls should not produce two different contexts."""
+
+    def test_entries_come_back_sorted(self, sandbox):
+        entries = [
+            line.split(":")[0].removeprefix(" - ")
+            for line in get_files_info(sandbox, ".").split("\n")[1:]
+            if line.strip()
+        ]
+        assert entries == sorted(entries)
+
+
+class TestUnreadableEntries:
+    def test_a_broken_symlink_is_listed_rather_than_failing_the_call(self, sandbox):
+        # `os.path.getsize` raises on a dangling symlink, and one entry should
+        # not take the whole listing down with it.
+        (sandbox / "dangling").symlink_to(sandbox / "nowhere-at-all")
+
+        output = get_files_info(sandbox, ".")
+
+        assert "dangling" in output
+        assert "unreadable" in output
+        # Everything else is still there.
+        assert "main.py" in output
