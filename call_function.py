@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from dataclasses import dataclass
 import os
 
 from google.genai import types
@@ -64,19 +65,34 @@ def describe_call(name, args):
             return f"Calling {name}"
 
 
-def confirm():
+def confirm() -> tuple[bool, str | None]:
     """Prompt the user to approve a mutating action. Default is yes.
 
     On denial, asks what the user wants instead so the model can adjust
     rather than blindly retrying or moving on.
 
-    Returns (allowed, feedback) — feedback is None when allowed or when
-    the user provides no alternative.
+    With no one to ask -- piped stdin, a cron job, anything non-interactive --
+    the action is refused rather than allowed, and the refusal explains itself
+    to the model. Both of the alternatives are worse: raising `EOFError` killed
+    the agent mid-task at the first mutating tool, and defaulting to yes would
+    make a confirmation prompt something a pipe can silently remove. `--yes` is
+    the way to say you meant it.
+
+    Returns:
+        `(allowed, feedback)`. `feedback` is None when allowed, or when the user
+        offers no alternative.
     """
-    answer = input("  Allow? [Y/n] ").strip().lower()
+    try:
+        answer = input("  Allow? [Y/n] ").strip().lower()
+    except EOFError:
+        print("  (no input available -- refused; pass --yes to allow without asking)")
+        return False, "No one was available to confirm. Re-run with --yes to allow this."
     if answer in ("", "y", "yes"):
         return True, None
-    feedback = input("  What should I do instead? (Enter to skip) ").strip()
+    try:
+        feedback = input("  What should I do instead? (Enter to skip) ").strip()
+    except EOFError:
+        return False, None
     return False, feedback if feedback else None
 
 
@@ -105,101 +121,105 @@ def summarize_result(name, result):
             return _truncate(result)
 
 
-# Tools that modify state require user confirmation before running.
-# Read-only tools (get_file_content, get_files_info) run without asking.
-NEEDS_CONFIRMATION = {"write_file", "edit_file", "run_python_file", "run_bash_command"}
+@dataclass(frozen=True)
+class Tool:
+    """One tool the model can call.
+
+    Attributes:
+        name: What the model calls it. Must match the schema's own name.
+        run: The Python function behind it.
+        schema: The declaration the model reads to decide when to call it.
+        mutating: Whether it changes anything, and so needs confirmation.
+    """
+
+    name: str
+    run: Callable[..., str]
+    schema: types.FunctionDeclaration
+    mutating: bool
 
 
-def call_function(function_call, verbose=False, auto_confirm=False):
+# Every tool, in the order the model sees them: read-only first, then the ones
+# that change something.
+#
+# One table rather than four parallel structures. There used to be a
+# `function_map()` dict, a `list_functions()` list, a `NEEDS_CONFIRMATION` set
+# and the import block above, with nothing keeping them in step -- and the two
+# lists were even in different orders, so a missing entry was hard to spot by
+# eye. Each omission failed differently and silently: a tool missing from the
+# schema list was invisible to the model, and one missing from the
+# confirmation set lost its prompt and ran unasked. Adding a tool is now one
+# import and one row.
+TOOLS: tuple[Tool, ...] = (
+    Tool("get_files_info", get_files_info, schema_get_files_info, mutating=False),
+    Tool("get_file_content", get_file_content, schema_get_file_content, mutating=False),
+    Tool("search_files", search_files, schema_search_files, mutating=False),
+    Tool("edit_file", edit_file, schema_edit_file, mutating=True),
+    Tool("run_bash_command", run_bash_command, schema_run_bash_command, mutating=True),
+    Tool("run_python_file", run_python_file, schema_run_python_file, mutating=True),
+    Tool("write_file", write_file, schema_write_file, mutating=True),
+)
+
+# Built once at import rather than rebuilt on every dispatch.
+TOOLS_BY_NAME: dict[str, Tool] = {tool.name: tool for tool in TOOLS}
+
+
+def list_functions() -> list[types.FunctionDeclaration]:
+    """The schema declarations that tell the model what tools exist."""
+    return [tool.schema for tool in TOOLS]
+
+
+def _tool_response(name: str, payload: dict) -> Content:
+    """Wrap a payload as the "tool" message the Gemini API expects.
+
+    Every exit from `call_function` returns one of these -- an unknown tool, a
+    refusal, or a result -- and building it by hand three times was three
+    chances to get the role or the nesting wrong.
+    """
+    return Content(role="tool", parts=[Part.from_function_response(name=name, response=payload)])
+
+
+def call_function(function_call, verbose=False, auto_confirm=False) -> Content:
     """Dispatch a model-requested function call to the actual Python implementation.
 
     This is the bridge between the LLM and real code execution. The model
     returns a function name + arguments; we look up the matching Python
     function and invoke it, then wrap the result back into a format the
     model can consume in the next turn.
+
+    Args:
+        function_call: The call the model asked for.
+        verbose: Unused here; kept because `main.py` passes it positionally.
+        auto_confirm: Skip the confirmation prompt for mutating tools. Required
+            for non-interactive use -- see `confirm`.
+
+    Returns:
+        A "tool" message carrying the result, or an error, or a refusal.
     """
-    mapping = function_map()
     function_name = function_call.name or ""
-    if function_name not in mapping:
-        return Content(
-            role="tool",
-            parts=[
-                Part.from_function_response(
-                    name=function_name,
-                    response={"error": f"Unknown function: {function_name}"},
-                )
-            ],
-        )
+    tool = TOOLS_BY_NAME.get(function_name)
+    if tool is None:
+        return _tool_response(function_name, {"error": f"Unknown function: {function_name}"})
+
     args = dict(function_call.args) if function_call.args else {}
-    description = describe_call(function_name, args)
     # Always print a human-readable summary of what the tool is doing.
-    print(f"  {description}")
+    print(f"  {describe_call(function_name, args)}")
 
     # Ask for confirmation before mutating actions.
-    if function_name in NEEDS_CONFIRMATION and not auto_confirm:
+    if tool.mutating and not auto_confirm:
         allowed, feedback = confirm()
         if not allowed:
-            denial_msg = "User denied this action."
+            denial = "User denied this action."
             if feedback:
-                denial_msg += f" User feedback: {feedback}"
-            return Content(
-                role="tool",
-                parts=[
-                    Part.from_function_response(
-                        name=function_name,
-                        response={"result": denial_msg},
-                    )
-                ],
-            )
+                denial += f" User feedback: {feedback}"
+            return _tool_response(function_name, {"result": denial})
 
     # Sandbox: every tool operates within a fixed working directory so the
     # model can't access files outside the permitted area.
     args["working_directory"] = config.WORKING_DIRECTORY
 
-    function_result = mapping[function_name](**args)
+    function_result = tool.run(**args)
 
     # Always show a brief summary of what the tool returned.
-    summary = summarize_result(function_name, function_result)
-    print(f"    -> {summary}")
+    print(f"    -> {summarize_result(function_name, function_result)}")
 
-    # Return the result as a "tool" role message -- this is the Gemini API's
-    # format for feeding function outputs back into the conversation.
-    return Content(
-        role="tool",
-        parts=[
-            Part.from_function_response(
-                name=function_name,
-                response={"result": function_result},
-            )
-        ],
-    )
-
-
-def function_map() -> dict[str, Callable[..., str]]:
-    """Maps function names (as the model knows them) to Python callables."""
-    return {
-        "edit_file": edit_file,
-        "get_file_content": get_file_content,
-        "get_files_info": get_files_info,
-        "run_bash_command": run_bash_command,
-        "run_python_file": run_python_file,
-        "search_files": search_files,
-        "write_file": write_file,
-    }
-
-
-def list_functions() -> list[types.FunctionDeclaration]:
-    """Return the schema declarations that tell the model what tools exist.
-
-    Each schema describes a function's name, description, and parameter types
-    so the model can decide when and how to call it.
-    """
-    return [
-        schema_get_files_info,
-        schema_get_file_content,
-        schema_search_files,
-        schema_edit_file,
-        schema_run_bash_command,
-        schema_run_python_file,
-        schema_write_file,
-    ]
+    return _tool_response(function_name, {"result": function_result})

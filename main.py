@@ -113,7 +113,7 @@ def agent_loop(
         if verbose:
             print_metadata(response)
         if not response.candidates:
-            raise Exception("No response candidates")
+            raise RuntimeError("The model returned no candidates")
 
         # Add the model's reply to conversation history.
         for candidate in response.candidates:
@@ -180,7 +180,10 @@ def extract_text(response) -> str:
     """
     parts = []
     for candidate in response.candidates:
-        if not candidate.content:
+        # Both guards are needed: `parts` is optional in the SDK just as
+        # `content` is, and a candidate with content but no parts used to raise
+        # `TypeError: 'NoneType' is not iterable` and take the whole loop down.
+        if not candidate.content or not candidate.content.parts:
             continue
         for part in candidate.content.parts:
             if part.text:
@@ -201,27 +204,30 @@ def get_function_call_results(
     """
     results: list[Part] = []
     for fc in function_calls:
-        # call_function returns a Content with role="tool" containing one Part.
+        # call_function returns a Content with role="tool" holding one Part.
+        # The role does not survive: the caller rewraps every Part into a single
+        # `Content(role="user", ...)`, which is what the API wants for a batch
+        # of responses. Only the Part is taken from here.
         function_call_result: Content = call_function(
             fc,
             verbose=verbose,
             auto_confirm=auto_confirm,
         )
-        if not function_call_result.parts:
-            raise Exception("Function call result has no parts")
-        fr = function_call_result.parts[0].function_response
-        if fr is None:
-            raise Exception("Function response is None")
-        if fr.response is None:
-            raise Exception("Function response has no response")
-        # We extract just the Part (not the whole Content) because we'll
-        # bundle all function-response Parts into a single Content message.
-        results.append(function_call_result.parts[0])
+        # `call_function` is the only caller's only source, and it always
+        # returns exactly this shape -- so a violation is a bug in this file
+        # rather than bad input, and `AssertionError` says so better than three
+        # bare `Exception`s did.
+        assert function_call_result.parts, "call_function returned no parts"
+        part = function_call_result.parts[0]
+        response = part.function_response
+        assert response is not None, "call_function returned a part with no function_response"
+        assert response.response is not None, "call_function returned an empty function_response"
+        results.append(part)
         if verbose:
-            # In verbose mode, also show the raw result size and preview
-            # (the concise summary is already printed by call_function).
-            result_str = str(fr.response.get("result", fr.response))
-            print(f"    [verbose: {len(result_str)} chars]")
+            # The concise summary is already printed by call_function; this is
+            # the raw size behind it.
+            payload = str(response.response.get("result", response.response))
+            print(f"    [verbose: {len(payload)} chars]")
     return results
 
 
