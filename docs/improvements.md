@@ -38,14 +38,21 @@ is at `pyproject.toml:22`; `tests/` holds nine test files._
 
 ## 2. There is no type checker
 
-**S · open**
+**S · open, attempted 2026-09-18**
 
 `pyrightconfig.json` was deleted because it configured a tool that was not a
 dependency and that nothing ran. Nothing replaced it. Adding mypy properly is
 `uv add --dev mypy`, a `[tool.mypy]` block, and one workflow line.
 
+Attempted 2026-09-18 and stopped: PyPI was unreachable, so mypy could not be
+installed and the config could not be run. Adding an unrunnable gate is the
+exact failure this repo has already had once — `extend-exclude` silently
+swallowing the whole test suite — so the config was not written blind. Do this
+with network, and expect to spend the time on the errors rather than the setup.
+
 _Checked 2026-09-18: no `mypy` or `pyright` in `pyproject.toml` or
-`.github/workflows/`._
+`.github/workflows/`. `uv sync` fails with a tunnel error reaching
+`files.pythonhosted.org`._
 
 ## 3. `google-genai` is pinned to a release from about April 2025
 
@@ -76,14 +83,19 @@ _Version currency not verified. The pins were read from `pyproject.toml` on
 - Non-interactive stdin killed the agent at the first mutating tool — landed
   2026-09-05.
 - An empty `.venv`, left behind by a `uv sync --python 3.14` that failed on the
-  download — resolved since; `.venv/lib` is populated.
+  download — **still broken, correcting an earlier note in this file.**
+  `.venv/bin` holds the activate scripts and no interpreter, so `uv run` cannot
+  run anything here. The 2026-09-18 migration recorded this as resolved on the
+  evidence that `.venv/lib` exists; that was the wrong thing to look at. One
+  `uv sync` with network fixes it.
 - Python floor stays at `>=3.13` — the pinned dependencies could not be resolved
   against 3.14 offline. Revisit with item 3.
 
 ## Not looked at
 
 The agent's behaviour against the real Gemini API. Everything here is from
-reading the code and running the suite.
+reading the code; **the test suite has not been run**, because the virtualenv
+has no interpreter and PyPI is unreachable from here.
 
 ---
 
