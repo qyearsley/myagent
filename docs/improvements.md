@@ -8,9 +8,8 @@ This file is the maintenance backlog: defects, debt, test gaps and doc drift.
 
 ## At a glance
 
-1. The four root `test_*.py` files are not tests — S · open
-2. There is no type checker — S · open
-3. `google-genai` is pinned to a release from about April 2025 — S · blocked
+1. There is no type checker — S · open
+2. `google-genai` is pinned to a release from about April 2025 — S · blocked
 
 ## Working on these
 
@@ -19,24 +18,7 @@ This file is the maintenance backlog: defects, debt, test gaps and doc drift.
 - CI: `.github/workflows/ci.yml`
 - Public repo. Never commit a work hostname, address, tool name or ticket ID.
 
-## 1. The four root `test_*.py` files are not tests
-
-**S · open**
-
-`test_get_file_content.py`, `test_get_files_info.py`, `test_run_python_file.py`
-and `test_write_file.py` at the repo root are boot.dev print-drivers: they run a
-function and print the result, with no assertions. They share a name pattern —
-and three of them share a filename — with the real suite in `tests/`.
-
-They are already excluded from pytest collection (`testpaths = ["tests"]`) and
-from ruff, but the name still misleads. Renaming them `demo_*.py` ends it. Their
-fixtures (`calculator/lorem.txt`, `calculator/pkg/morelorem.txt`) are live —
-deleting those breaks the scripts.
-
-_Checked 2026-09-18: the four files are at the repo root; `testpaths = ["tests"]`
-is at `pyproject.toml:22`; `tests/` holds nine test files._
-
-## 2. There is no type checker
+## 1. There is no type checker
 
 **S · open, attempted 2026-09-18**
 
@@ -54,7 +36,7 @@ _Checked 2026-09-18: no `mypy` or `pyright` in `pyproject.toml` or
 `.github/workflows/`. `uv sync` fails with a tunnel error reaching
 `files.pythonhosted.org`._
 
-## 3. `google-genai` is pinned to a release from about April 2025
+## 2. `google-genai` is pinned to a release from about April 2025
 
 **S · blocked on network**
 
@@ -71,6 +53,13 @@ _Version currency not verified. The pins were read from `pyproject.toml` on
 
 ## Settled
 
+- Renaming the four root `test_*.py` files to `demo_*.py` — declined 2026-09-18.
+  They are boot.dev course files and the course names them that way; keeping the
+  course's names is the point. They contain no assertions and are print-drivers,
+  which is why `testpaths = ["tests"]` excludes them from collection and
+  `pyproject.toml:37-40` excludes them from ruff with `./`-anchored entries. Do
+  not re-propose; the name collision with three files in `tests/` is known and
+  accepted.
 - The lint config excluded the real test suite — landed `25f2df2`.
   `extend-exclude = ["test_*.py"]` matches every path segment, so it swallowed
   the whole `tests/` directory and four test files landed somewhere nothing
@@ -89,7 +78,7 @@ _Version currency not verified. The pins were read from `pyproject.toml` on
   evidence that `.venv/lib` exists; that was the wrong thing to look at. One
   `uv sync` with network fixes it.
 - Python floor stays at `>=3.13` — the pinned dependencies could not be resolved
-  against 3.14 offline. Revisit with item 3.
+  against 3.14 offline. Revisit with item 2.
 
 ## Not looked at
 
